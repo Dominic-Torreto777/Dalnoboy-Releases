@@ -1,0 +1,52 @@
+
+name: Dalnoboy Discord Release Notifications
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  notify-discord:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send release notification
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_NAME: ${{ github.event.release.name }}
+          RELEASE_BODY: ${{ github.event.release.body }}
+          RELEASE_URL: ${{ github.event.release.html_url }}
+          EVENT_PATH: ${{ github.event_path }}
+        run: |
+          EXE_URL=$(jq -r '[.release.assets[] | select(.name | endswith(".exe")) | .browser_download_url][0] // ""' "$EVENT_PATH")
+          ZIP_URL=$(jq -r '[.release.assets[] | select(.name | endswith(".zip")) | .browser_download_url][0] // ""' "$EVENT_PATH")
+
+          PAYLOAD=$(jq -n \
+            --arg title "${RELEASE_NAME:-Новая версия Дальнобоя}" \
+            --arg version "$RELEASE_TAG" \
+            --arg body "${RELEASE_BODY:-Список изменений не указан.}" \
+            --arg url "$RELEASE_URL" \
+            --arg exe "$EXE_URL" \
+            --arg zip "$ZIP_URL" \
+            '{
+              embeds: [{
+                title: ("🚛 " + $title),
+                url: $url,
+                description: ("Вышла новая версия **" + $version + "**!\n\n" + ($body[0:3000])),
+                color: 3447003,
+                fields: [
+                  {name: "Установщик EXE", value: (if $exe != "" then ("[Скачать EXE](" + $exe + ")") else "Файл пока не приложен" end), inline: true},
+                  {name: "Portable ZIP", value: (if $zip != "" then ("[Скачать ZIP](" + $zip + ")") else "Файл пока не приложен" end), inline: true}
+                ],
+                footer: {text: "ДАЛЬНОБОЙ • ETS2 & ATS"}
+              }]
+            }')
+
+          curl --fail-with-body --silent --show-error \
+            -H "Content-Type: application/json" \
+            -X POST \
+            --data "$PAYLOAD" \
+            "$DISCORD_WEBHOOK_URL"
